@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"flag"
 	"fmt"
 	"log"
@@ -46,12 +47,13 @@ func waitForStop() {
 	defer signal.Stop(sigCh)
 
 	enterCh := make(chan struct{})
-	if stdinIsTerminal() {
-		go func() {
-			fmt.Scanln() // keep Enter-to-quit when running interactively
+	go func() {
+		// A completed line means Enter was pressed. EOF from closed or
+		// redirected stdin must not stop the scheduler.
+		if _, err := bufio.NewReader(os.Stdin).ReadString('\n'); err == nil {
 			close(enterCh)
-		}()
-	}
+		}
+	}()
 
 	select {
 	case <-sigCh:

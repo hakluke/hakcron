@@ -6,6 +6,8 @@ import (
 	"log"
 	"os"
 	"os/exec"
+	"os/signal"
+	"syscall"
 
 	"github.com/robfig/cron"
 )
@@ -23,15 +25,38 @@ func main() {
 
 	freqString := "@" + *frequency
 
-	log.Println("Executing", *command, *frequency, "\nPress return to exit.")
-
 	// set up the cron
 	c := cron.New()
-	c.AddFunc(freqString, func() { execCommand(*command) })
+	if err := c.AddFunc(freqString, func() { execCommand(*command) }); err != nil {
+		fmt.Fprintf(os.Stderr, "Invalid schedule %q: %v\n", *frequency, err)
+		os.Exit(1)
+	}
+
+	log.Println("Executing", *command, *frequency, "\nPress return to exit.")
+
 	c.Start()
-	fmt.Scanln() // prevent the program from exiting
-	c.Stop()     // Stop the scheduler (does not stop any jobs already running).
+	waitForStop()
+	c.Stop() // Stop the scheduler (does not stop any jobs already running).
 	log.Println("Stopped scheduled task.")
+}
+
+func waitForStop() {
+	sigCh := make(chan os.Signal, 1)
+	signal.Notify(sigCh, os.Interrupt, syscall.SIGTERM)
+	defer signal.Stop(sigCh)
+
+	enterCh := make(chan struct{})
+	if stdinIsTerminal() {
+		go func() {
+			fmt.Scanln() // keep Enter-to-quit when running interactively
+			close(enterCh)
+		}()
+	}
+
+	select {
+	case <-sigCh:
+	case <-enterCh:
+	}
 }
 
 func execCommand(command string) {
